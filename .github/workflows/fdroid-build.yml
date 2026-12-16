@@ -51,7 +51,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  buildserver-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Resolve the reviewed F-Droid image before compiling
+        run: _/build/fdroid/run-fdroiddata-tests.sh --check-image
+
   ick-compilers:
+    needs: buildserver-image
     uses: ./.github/workflows/ick-compilers.yml
   release-apk:
     needs: ick-compilers
@@ -142,6 +154,7 @@ jobs:
           if-no-files-found: error
 
   fdroiddata-recipe:
+    needs: buildserver-image
     runs-on: ubuntu-latest
     timeout-minutes: 240
     defaults:
