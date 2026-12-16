@@ -8,28 +8,64 @@ root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 : "${ANDROID_RUN_ID:?Android run required}"
 : "${FDROID_RUN_ID:?F-Droid run required}"
 [[ $SOURCE_SHA =~ ^[0-9a-f]{40}$ && $ANDROID_RUN_ID =~ ^[1-9][0-9]*$ && $FDROID_RUN_ID =~ ^[1-9][0-9]*$ ]]
-[[ ${GITHUB_REPOSITORY:-} == isomorphismes/wegert && ${GITHUB_REF:-} == refs/heads/main && ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]
+: "${DEFAULT_BRANCH:?trusted repository default branch required}"
+[[ ${GITHUB_REPOSITORY:-} == isomorphismes/wegert && ${GITHUB_REF:-} == "refs/heads/$DEFAULT_BRANCH" && ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]
 [[ $(git -C "$root" rev-parse HEAD) == "${GITHUB_WORKFLOW_SHA:?workflow policy revision required}" ]]
 git -C "$root" merge-base --is-ancestor "$SOURCE_SHA" HEAD
-git -C "$AICI_POLICY_CHECKOUT" fetch origin main
-git -C "$AICI_POLICY_CHECKOUT" merge-base --is-ancestor HEAD origin/main
+git -C "$AICI_POLICY_CHECKOUT" fetch --no-tags origin HEAD
+git -C "$AICI_POLICY_CHECKOUT" merge-base --is-ancestor HEAD FETCH_HEAD
 gate="$AICI_POLICY_CHECKOUT/release-promotion/gate.sh"
 [[ ! -e $1 ]] || { echo 'Evidence output must be new; stale files are not reusable' >&2; exit 1; }
 mkdir -p "$1"
 out=$(cd "$1" && pwd)
+value() { bash "$gate" property "$1" "$2"; }
+run_branch=$DEFAULT_BRANCH
+history="_/build/fdroid/history/$SOURCE_SHA.properties"
+if git -C "$root" cat-file -e "HEAD:$history" 2>/dev/null; then
+    # Read only the record in the reviewed policy commit. Never derive trust
+    # from the candidate branch or a user-supplied run response.
+    git -C "$root" show "HEAD:$history" > "$out/history.properties"
+    run_branch=$(value "$out/history.properties" branch)
+fi
+verify_push() {
+    local lane=$1 record=$2 id=$3 path=$4
+    bash "$gate" verify-run "$record" "$GITHUB_REPOSITORY" "$SOURCE_SHA" "$id" "$path" "$run_branch"
+    if [[ -f $out/history.properties ]]; then
+        [[ $(value "$out/history.properties" "${lane}_run") == "$id" ]]
+        [[ $(value "$out/history.properties" "${lane}_attempt") == "$(jq -r '.run_attempt' "$record")" ]]
+    fi
+}
+
+restore_original_zip() {
+    local kind=$1 blob checksum zip="$out/$1.zip"
+    blob=$(value "$out/history.properties" "${kind}_blob")
+    checksum=$(value "$out/history.properties" "${kind}_sha256")
+    [[ $blob =~ ^[0-9a-f]{40}$ && $checksum =~ ^[0-9a-f]{64}$ ]]
+    gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/git/blobs/$blob" > "$zip"
+    printf '%s  %s\n' "$checksum" "$zip" | sha256sum --check --strict
+    [[ $(git hash-object "$zip") == "$blob" ]]
+    unzip -q "$zip" -d "$out/$kind"
+}
+
 for lane in android fdroid; do
     if [[ $lane == android ]]; then id=$ANDROID_RUN_ID; path=.github/workflows/android.yml
     else id=$FDROID_RUN_ID; path=.github/workflows/fdroid-build.yml; fi
     gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$out/$lane-run.json"
-    bash "$gate" verify-run "$out/$lane-run.json" "$GITHUB_REPOSITORY" "$SOURCE_SHA" "$id" "$path"
+    verify_push "$lane" "$out/$lane-run.json" "$id" "$path"
 done
 git -C "$root" show "$SOURCE_SHA:_/build/fdroid/release.properties" > "$out/release.properties"
-value() { bash "$gate" property "$1" "$2"; }
 version=$(value "$out/release.properties" versionName)
 code=$(value "$out/release.properties" versionCode)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $code =~ ^[1-9][0-9]*$ ]]
-gh run download "$FDROID_RUN_ID" --repo "$GITHUB_REPOSITORY" --name wegert-fdroid-device-candidate --dir "$out/candidate"
-gh run download "$FDROID_RUN_ID" --repo "$GITHUB_REPOSITORY" --name wegert-fdroid-unsigned --dir "$out/unsigned"
+case ${RECOVER_ARCHIVES:-false} in
+    false)
+        gh run download "$FDROID_RUN_ID" --repo "$GITHUB_REPOSITORY" --name wegert-fdroid-device-candidate --dir "$out/candidate"
+        gh run download "$FDROID_RUN_ID" --repo "$GITHUB_REPOSITORY" --name wegert-fdroid-unsigned --dir "$out/unsigned" ;;
+    true)
+        restore_original_zip candidate
+        restore_original_zip unsigned ;;
+    *) echo 'Invalid archive recovery selection' >&2; exit 1 ;;
+esac
 properties="$out/candidate/candidate.properties"
 candidate="$out/candidate/zero-infinity-$version-device-candidate.apk"
 unsigned="$out/unsigned/wegert-$version-fdroid-unsigned.apk"
@@ -44,7 +80,7 @@ unsigned_hash=$(sha256sum "$unsigned" | awk '{print $1}')
 attempt=$(jq -r '.run_attempt|tostring' "$out/fdroid-run.json")
 # Detect a rerun started while artifacts were being collected.
 gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FDROID_RUN_ID" > "$out/fdroid-run-after.json"
-bash "$gate" verify-run "$out/fdroid-run-after.json" "$GITHUB_REPOSITORY" "$SOURCE_SHA" "$FDROID_RUN_ID" .github/workflows/fdroid-build.yml
+verify_push fdroid "$out/fdroid-run-after.json" "$FDROID_RUN_ID" .github/workflows/fdroid-build.yml
 [[ $(jq -r '.run_attempt|tostring' "$out/fdroid-run-after.json") == "$attempt" ]]
 jq -n --arg repo "$GITHUB_REPOSITORY" --arg source "$SOURCE_SHA" \
     --arg run "$FDROID_RUN_ID" --arg attempt "$attempt" --arg version "$version" --arg code "$code" \

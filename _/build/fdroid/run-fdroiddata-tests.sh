@@ -32,7 +32,7 @@ fi
 # Fail before pulling the large build image when the exact immutable source is
 # not available from the repository that fdroidserver will clone.
 remote_refs="$(git ls-remote "$source_repo")"
-grep -Fq "$source_revision" <<< "$remote_refs" || {
+awk -v source="$source_revision" '$1 == source { seen = 1 } END { exit !seen }' <<< "$remote_refs" || {
     echo "source revision is not the tip of a public ref: $source_revision" >&2
     echo "push the branch first, then rerun this test" >&2
     exit 1
@@ -49,5 +49,6 @@ docker run --pull=never --rm \
     --volume "$output_dir:/output" \
     --env SOURCE_REPO="$source_repo" \
     --env SOURCE_REVISION="$source_revision" \
+    --env RELEASE_MODE="${RELEASE_MODE:-candidate}" \
     "$image" \
     /workspace/wegert/fdroid/test-inside-buildserver.sh

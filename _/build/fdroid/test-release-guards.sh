@@ -15,7 +15,26 @@ expect_failure() {
     printf 'PASS: rejected %s\n' "$label"
     passed=$((passed + 1))
 }
-# Byte fixtures test the envelope guard only; they are not Android execution.
+source "$root/release-values.sh"
+git init -q -b fixture "$work/remote"
+git -C "$work/remote" config user.name Fixture
+git -C "$work/remote" config user.email fixture@example.invalid
+git -C "$work/remote" commit --allow-empty -qm candidate
+candidate=$(git -C "$work/remote" rev-parse HEAD)
+tag="v$WEGERT_VERSION_NAME"
+[[ -z $(resolve_release_tag "$work/remote" "$candidate" candidate) ]]
+expect_failure 'missing public tag' 'Expected annotated' resolve_release_tag "$work/remote" "$candidate" tagged
+expect_failure 'unreachable tag repository' 'fatal:' resolve_release_tag "$work/nonexistent" "$candidate" candidate
+git -C "$work/remote" tag -a "$tag" -m "Synthetic annotated tag"
+[[ $(resolve_release_tag "$work/remote" "$candidate" tagged) == "$candidate" ]]
+git -C "$work/remote" commit --allow-empty -qm later
+later=$(git -C "$work/remote" rev-parse HEAD)
+expect_failure 'tag on a different commit' 'Expected annotated' resolve_release_tag "$work/remote" "$later" tagged
+git clone -q --no-tags "$work/remote" "$work/lightweight"
+git -C "$work/lightweight" tag "$tag" "$candidate"
+expect_failure 'lightweight tag' 'Expected annotated' resolve_release_tag "$work/lightweight" "$candidate" tagged
+printf 'PASS: annotated release tag resolves to its tested commit\n'
+
 expect_failure 'floating buildserver tag' 'approved digest' \
     env FDROID_BUILDSERVER_IMAGE=registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie "$root/run-fdroiddata-tests.sh" --check-image
 expect_failure 'different buildserver digest' 'approved digest' \
