@@ -1,7 +1,7 @@
 name: Expand shared icon candidates
 on:
   push:
-    branches: [main]
+    branches: [wegert]
     paths:
       - '.github/workflows/expand-shared-icon-candidates.yml'
 permissions:

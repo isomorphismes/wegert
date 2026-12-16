@@ -7,7 +7,7 @@ Interactive Wegert phase portraits of complex rational functions.
 
 ## Android app demo
 
-<video controls muted loop src="https://raw.githubusercontent.com/isomorphismes/wegert/main/rendered_images/add-and-drag-two-zeros-and-two-poles.mp4"></video>
+<video controls muted loop src="https://raw.githubusercontent.com/isomorphismes/wegert/wegert/rendered_images/add-and-drag-two-zeros-and-two-poles.mp4"></video>
 
 [![Wegert Android: add and drag zeros and poles](rendered_images/add-and-drag-two-zeros-and-two-poles-preview.gif)](rendered_images/add-and-drag-two-zeros-and-two-poles.mp4)
 

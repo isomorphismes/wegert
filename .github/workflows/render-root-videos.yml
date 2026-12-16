@@ -3,7 +3,7 @@ name: Render Wegert reference video
 on:
   push:
     branches-ignore:
-      - main
+      - wegert
     paths:
       - 'code/Wegert_g_codomain_phase.R'
       - '.github/workflows/render-root-videos.yml'

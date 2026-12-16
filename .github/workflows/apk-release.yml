@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: Successful main-branch direct DEX/JNI run containing the ART-qualified APK
+        description: Successful default-branch direct DEX/JNI run containing the ART-qualified APK
         required: true
         type: string
       source_sha:
-        description: Exact main-branch commit qualified by that run
+        description: Exact default-branch commit qualified by that run
         required: true
         type: string
 permissions:
@@ -21,11 +21,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       SOURCE_RUN_ID: ${{ inputs.source_run_id }}
       SOURCE_SHA: ${{ inputs.source_sha }}
     steps:
-      - name: Reject non-main dispatch
-        run: test "$GITHUB_REF" = refs/heads/main
+      - name: Require dispatch on the default branch
+        run: |
+          set -euo pipefail
+          : "${DEFAULT_BRANCH:?trusted repository default branch required}"
+          [[ "$GITHUB_REPOSITORY" == isomorphismes/wegert && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.workflow_sha }}
@@ -34,7 +39,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: isomorphisms/ai-ci
-          ref: 118e2be79b2d527c20887b47a466c73e05491ace
+          ref: bd3f315e5c044380d858dfa5779ec5ebb300e90d
           path: aici-policy
           fetch-depth: 0
           persist-credentials: false
@@ -47,11 +52,11 @@ jobs:
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_RUN_ID" =~ ^[1-9][0-9]*$ ]]
           test "$(git rev-parse HEAD)" = "$GITHUB_WORKFLOW_SHA"
           git merge-base --is-ancestor "$SOURCE_SHA" HEAD
-          git -C aici-policy fetch origin main
-          git -C aici-policy merge-base --is-ancestor HEAD origin/main
+          git -C aici-policy fetch --no-tags origin HEAD
+          git -C aici-policy merge-base --is-ancestor HEAD FETCH_HEAD
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" > "$RUNNER_TEMP/source-run.json"
           bash aici-policy/release-promotion/gate.sh verify-run \
-            "$RUNNER_TEMP/source-run.json" "$GITHUB_REPOSITORY" "$SOURCE_SHA" "$SOURCE_RUN_ID" .github/workflows/direct-dex-jni.yml
+            "$RUNNER_TEMP/source-run.json" "$GITHUB_REPOSITORY" "$SOURCE_SHA" "$SOURCE_RUN_ID" .github/workflows/direct-dex-jni.yml "$DEFAULT_BRANCH"
           git show "$SOURCE_SHA:_/build/fdroid/release.properties" > "$RUNNER_TEMP/release.properties"
           version=$(bash aici-policy/release-promotion/gate.sh property "$RUNNER_TEMP/release.properties" versionName)
           code=$(bash aici-policy/release-promotion/gate.sh property "$RUNNER_TEMP/release.properties" versionCode)
@@ -106,7 +111,7 @@ jobs:
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" > "$RUNNER_TEMP/source-run-after.json"
           bash aici-policy/release-promotion/gate.sh verify-run \
-            "$RUNNER_TEMP/source-run-after.json" "$GITHUB_REPOSITORY" "$SOURCE_SHA" "$SOURCE_RUN_ID" .github/workflows/direct-dex-jni.yml
+            "$RUNNER_TEMP/source-run-after.json" "$GITHUB_REPOSITORY" "$SOURCE_SHA" "$SOURCE_RUN_ID" .github/workflows/direct-dex-jni.yml "$DEFAULT_BRANCH"
           test "$(jq -r '.run_attempt' "$RUNNER_TEMP/source-run-after.json")" = "$SOURCE_ATTEMPT"
           bash aici-policy/release-promotion/gate.sh publish-test \
             "$GITHUB_REPOSITORY" "$SOURCE_SHA" "$SOURCE_RUN_ID" "$SOURCE_ATTEMPT" "$RELEASE_VERSION" "$RUNNER_TEMP/test-assets"

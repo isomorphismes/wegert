@@ -213,9 +213,11 @@ jobs:
           lane: test
 
       - name: Verify the produced A1 launcher label receipt
-        run: grep -Fxq 'launcher_label	zero & infinity' "${{ runner.temp }}/wegert-paired/wegert-armeabi-v7a.receipt.tsv"
+        run: |
+          grep -Fxq 'launcher_label	zero & infinity' "${{ runner.temp }}/wegert-paired/wegert-armeabi-v7a.receipt.tsv"
       - name: Verify the produced C67 launcher label receipt
-        run: grep -Fxq 'launcher_label	zero & infinity' "${{ runner.temp }}/wegert-paired/wegert-arm64-v8a.receipt.tsv"
+        run: |
+          grep -Fxq 'launcher_label	zero & infinity' "${{ runner.temp }}/wegert-paired/wegert-arm64-v8a.receipt.tsv"
 
       - name: Record source-built consumer receipt
         shell: bash
@@ -235,7 +237,7 @@ jobs:
             echo
             echo 'PASS: finished APKs preserve zero & infinity and the central stable test signer'
             echo
-            echo 'PASS: the registered operation proved current main ancestry for Cat Food, NDK and AICI policy inputs'
+            echo 'PASS: the registered operation proved current default-branch ancestry for Cat Food, NDK and AICI policy inputs'
             echo
             echo 'NOT VERIFIED: physical A1/C67 execution, replacement installation and F-Droid'
           } >> "$GITHUB_STEP_SUMMARY"

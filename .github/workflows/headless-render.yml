@@ -3,7 +3,7 @@ name: Headless Wegert frame renderer
 on:
   push:
     branches-ignore:
-      - main
+      - wegert
     paths:
       - 'code/wegert_function.*'
       - 'code/wegert_view.*'

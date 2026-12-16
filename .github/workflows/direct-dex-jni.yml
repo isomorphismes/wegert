@@ -21,7 +21,7 @@ on:
       - 'THIRD_PARTY.md'
   push:
     branches:
-      - main
+      - wegert
     paths:
       - '.github/workflows/direct-dex-jni.yml'
       - '.github/workflows/ick-compilers.yml'
