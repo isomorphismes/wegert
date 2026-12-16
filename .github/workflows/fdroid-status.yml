@@ -13,9 +13,20 @@ on:
   schedule:
     - cron: '17 12 * * *'
   workflow_dispatch:
+    inputs:
+      branch:
+        description: Packaging branch, defaults to zero-infinity-vVERSION
+        type: string
+      iid:
+        description: Optional fdroiddata merge request number
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   status:
+    name: Query submission and public package index
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -23,9 +34,12 @@ jobs:
         working-directory: _/build
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
-      - name: Install Grease/YSH runtime
+      - name: Install pinned Grease runtime
         env:
           OILS_VERSION: '0.37.0'
           OILS_SHA256: 'f4d41d20a0523dbcfbd4ba231f82edf25b08d4965d65bc71fcb56666d6743000'
@@ -50,29 +64,22 @@ jobs:
           ./install
           echo "$prefix/bin" >> "$GITHUB_PATH"
 
-      - name: Parse Grease status scripts
-        run: |
-          ysh -n fdroid/gitlab-status.grease >/dev/null
-          ysh -n fdroid/store-status.grease >/dev/null
+      - name: Check submission and store reporting offline
+        id: tests
+        run: ysh fdroid/test-status.grease
 
-      - name: Check fdroiddata merge request
+      - name: Check the exact submission and both public repositories
+        env:
+          GITLAB_BRANCH: ${{ inputs.branch || vars.FDROID_SUBMISSION_BRANCH }}
+          GITLAB_MR_IID: ${{ inputs.iid || vars.FDROID_SUBMISSION_IID }}
         run: |
           set -o pipefail
-          ysh fdroid/gitlab-status.grease | tee "$RUNNER_TEMP/fdroid-gitlab-status.txt"
-          {
-            echo '## fdroiddata merge request'
-            echo '```text'
-            cat "$RUNNER_TEMP/fdroid-gitlab-status.txt"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          printf '## fdroiddata submission\n\n' >> "$GITHUB_STEP_SUMMARY"
+          ysh fdroid/gitlab-status.grease | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Check public F-Droid store
+      - name: Check the public F-Droid store independently
+        if: ${{ !cancelled() && steps.tests.outcome == 'success' }}
         run: |
           set -o pipefail
-          ysh fdroid/store-status.grease | tee "$RUNNER_TEMP/fdroid-store-status.txt"
-          {
-            echo '## F-Droid store'
-            echo '```text'
-            cat "$RUNNER_TEMP/fdroid-store-status.txt"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          printf '\n## F-Droid store\n\n' >> "$GITHUB_STEP_SUMMARY"
+          ysh fdroid/store-status.grease | sed 's/^/    /' | tee -a "$GITHUB_STEP_SUMMARY"

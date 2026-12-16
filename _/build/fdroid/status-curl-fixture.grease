@@ -1,0 +1,67 @@
+#!/usr/bin/env ysh
+
+shopt --set ysh:upgrade
+
+# Stand-in for curl, installed on the test process PATH only. Unknown requests
+# fail rather than going online. Keep the real branch and project filters here.
+var scenario = get(ENV, 'SCENARIO')
+var url = ARGV[-1]
+var requests = 'https://gitlab.com/api/v4/projects/36528/merge_requests'
+var branch = 'zero-infinity-v0.2.0'
+var package = 'org.isomorphisms.wegert'
+if (url === 'https://github.com/isomorphismes/wegert') {
+  echo 200
+} elif (url === 'https://gitlab.com/api/v4/projects/black-ballers%2Fshare-freely') {
+  var visibility = 'private' if scenario === 'private' else 'public'
+  jq -cn --arg visibility $visibility '{id:123, path_with_namespace:"black-ballers/share-freely", visibility:$visibility}'
+} elif (url === 'https://gitlab.com/api/v4/projects/fdroid%2Ffdroiddata') {
+  echo '{"id":36528,"path_with_namespace":"fdroid/fdroiddata","visibility":"public","default_branch":"master"}'
+} elif (url === "$requests?scope=all&state=all&source_branch=$branch&target_branch=master&per_page=100") {
+  if (scenario === 'pinned') {
+    echo 'Pinned MR must bypass list discovery' >&2
+    exit 2
+  }
+  if (scenario === 'malformed') {
+    echo '{}'
+    exit 0
+  }
+  jq -cn --arg scenario $scenario --arg branch $branch '
+    {source_project_id:123,source_branch:$branch,target_branch:"master",iid:42} as $mr |
+    [($mr + {iid:46503,source_branch:"master"}), ($mr + {iid:7,source_project_id:666})] +
+      (if $scenario == "none" then []
+       elif $scenario == "ambiguous" then [$mr,$mr + {iid:43}]
+       else [$mr] end)'
+} elif (url === "$requests/42") {
+  jq -cn --arg scenario $scenario --arg branch $branch '
+    {iid:42,source_project_id:(if $scenario=="wrong-fork" then 333 else 123 end),
+     source_branch:$branch,target_branch:"master",target_project_id:36528,
+     state:(if $scenario=="closed" then "closed" elif $scenario=="merged" then "merged" else "opened" end),
+     web_url:"https://gitlab.com/fdroid/fdroiddata/-/merge_requests/42"}'
+} elif (url === "$requests/42/diffs?per_page=100") {
+  var file = 'wrong' if scenario === 'wrong-app' else package
+  var code = '100' if scenario === 'wrong-code' else '101'
+  jq -cn --arg file $file --arg code $code '
+    [{new_path:("metadata/"+$file+".yml"),deleted_file:false,
+      diff:("+CurrentVersion: 0.2.0\n+CurrentVersionCode: "+$code+"\n")}]'
+} elif (url === 'https://gitlab.com/api/graphql') {
+  jq -e '.variables.iid == "42"' >/dev/null
+  echo '{"data":{"project":{"mergeRequest":{"notes":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}'
+} elif (url === "https://f-droid.org/api/v1/packages/$package") {
+  # Find curl's output file without depending on argument order.
+  var output = ARGV[ARGV.indexOf('--output') + 1]
+  if (scenario === 'unlisted') {
+    echo 404
+  } elif (scenario === 'server-error') {
+    echo 503
+  } else {
+    var code = '101' if scenario === 'listed' else '100'
+    jq -cn --argjson code $code --arg package $package '
+      {packageName:$package,suggestedVersionCode:$code,packages:[{versionName:"0.2.0",versionCode:$code}]}' > $output
+    echo 200
+  }
+} elif (url === "https://f-droid.org/packages/$package/") {
+  echo 200
+} else {
+  echo "Unexpected request to $url" >&2
+  exit 2
+}
