@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: Packaging branch, defaults to zero-infinity-vVERSION
+        description: Optional branch, defaults to Cat Food and versioned branches
         type: string
       iid:
         description: Optional fdroiddata merge request number

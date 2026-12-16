@@ -9,6 +9,7 @@ var url = ARGV[-1]
 var requests = 'https://gitlab.com/api/v4/projects/36528/merge_requests'
 var branch = 'zero-infinity-v0.2.0'
 var package = 'org.isomorphisms.wegert'
+var catfood_branch = "submit/$package"
 if (url === 'https://github.com/isomorphismes/wegert') {
   echo 200
 } elif (url === 'https://gitlab.com/api/v4/projects/black-ballers%2Fshare-freely') {
@@ -16,6 +17,12 @@ if (url === 'https://github.com/isomorphismes/wegert') {
   jq -cn --arg visibility $visibility '{id:123, path_with_namespace:"black-ballers/share-freely", visibility:$visibility}'
 } elif (url === 'https://gitlab.com/api/v4/projects/fdroid%2Ffdroiddata') {
   echo '{"id":36528,"path_with_namespace":"fdroid/fdroiddata","visibility":"public","default_branch":"master"}'
+} elif (url === "$requests?scope=all&state=all&source_branch=submit%2Forg.isomorphisms.wegert&target_branch=master&per_page=100") {
+  if (scenario === 'catfood' or scenario === 'both-branches') {
+    jq -cn --arg branch $catfood_branch '[{source_project_id:123,source_branch:$branch,target_branch:"master",iid:42}]'
+  } else {
+    echo '[]'
+  }
 } elif (url === "$requests?scope=all&state=all&source_branch=$branch&target_branch=master&per_page=100") {
   if (scenario === 'pinned') {
     echo 'Pinned MR must bypass list discovery' >&2
@@ -28,10 +35,13 @@ if (url === 'https://github.com/isomorphismes/wegert') {
   jq -cn --arg scenario $scenario --arg branch $branch '
     {source_project_id:123,source_branch:$branch,target_branch:"master",iid:42} as $mr |
     [($mr + {iid:46503,source_branch:"master"}), ($mr + {iid:7,source_project_id:666})] +
-      (if $scenario == "none" then []
+      (if $scenario == "none" or $scenario == "catfood" then []
        elif $scenario == "ambiguous" then [$mr,$mr + {iid:43}]
        else [$mr] end)'
 } elif (url === "$requests/42") {
+  if (scenario === 'catfood') {
+    setvar branch = catfood_branch
+  }
   jq -cn --arg scenario $scenario --arg branch $branch '
     {iid:42,source_project_id:(if $scenario=="wrong-fork" then 333 else 123 end),
      source_branch:$branch,target_branch:"master",target_project_id:36528,

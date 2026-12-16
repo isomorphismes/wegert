@@ -34,6 +34,8 @@ proc expect(script, scenario, outcome, line) {
 
 expect gitlab none success 'MR:       none'
 expect gitlab pinned success 'State:    opened'
+expect gitlab catfood success 'Source branch: submit/org.isomorphisms.wegert'
+expect gitlab both-branches error 'Multiple submissions across branches'
 expect gitlab opened success 'State:    opened'
 expect gitlab closed success 'Accepted: no'
 expect gitlab merged success 'Accepted: yes'

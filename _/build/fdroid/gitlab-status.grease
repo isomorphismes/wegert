@@ -15,8 +15,10 @@ var metadata_file = get(ENV, 'FDROID_METADATA_FILE', 'fdroid/org.isomorphisms.we
 var version_file = get(ENV, 'FDROID_VERSION_FILE', 'fdroid/release.properties')
 var release_name = $(sed -n 's/^versionName=\([0-9.][0-9.]*\)$/\1/p' $version_file)
 var release_code = $(sed -n 's/^versionCode=\([0-9][0-9]*\)$/\1/p' $version_file)
-var release_branch = get(ENV, 'GITLAB_BRANCH') or "zero-infinity-v$release_name"
-var source_branch = ARGV[0] if len(ARGV) > 0 else release_branch
+# Cat Food creates submit/<app_id>. Keep the prepared release branch discoverable too.
+var requested_branch = ARGV[0] if len(ARGV) > 0 else get(ENV, 'GITLAB_BRANCH', '')
+var default_branches = ['submit/org.isomorphisms.wegert', "zero-infinity-v$release_name"]
+var search_branches = [requested_branch] if requested_branch !== '' else default_branches
 var requested_iid = get(ENV, 'GITLAB_MR_IID', '')
 
 proc fail(message) {
@@ -48,12 +50,7 @@ proc public_project(path) {
     then {id,default_branch} else error("Cannot confirm public project " + $path) end'
 }
 
-proc select_submission {
-  if (requested_iid !== '') {
-    jq -ner --arg iid $requested_iid '$iid | select(test("^[1-9][0-9]*$"))'
-    return
-  }
-
+proc submission_on_branch(source_branch) {
   var branch = $(printf '%s' $source_branch | jq -sRr '@uri')
   var target = $(printf '%s' $target_branch | jq -sRr '@uri')
   # Never select by a changing title or silently choose the most recent MR.
@@ -68,10 +65,17 @@ proc select_submission {
 }
 
 proc check_identity {
+  var source_branch = $(printf '%s\n' $full | jq -er '.source_branch | strings')
+  if (search_branches.indexOf(source_branch) === -1) {
+    fail 'Wrong submission branch'
+  }
+  if (matched_branch !== '' and source_branch !== matched_branch) {
+    fail 'Submission branch changed during lookup'
+  }
   printf '%s\n' $full | jq -e --arg iid $iid --argjson fork $fork_id --argjson upstream $upstream_id \
-      --arg branch $source_branch --arg target $target_branch '
+      --arg target $target_branch '
     (.iid|tostring) == $iid and .source_project_id == $fork and .target_project_id == $upstream and
-    .source_branch == $branch and .target_branch == $target and
+    .target_branch == $target and
     (.state == "opened" or .state == "closed" or .state == "merged" or .state == "locked") and
     (.web_url | type == "string" and length > 0) or error("Wrong submission identity")' >/dev/null
 
@@ -98,10 +102,26 @@ var upstream = $(public_project $upstream_project)
 var upstream_id = $(printf '%s\n' $upstream | jq -er '.id')
 var target_branch = $(printf '%s\n' $upstream | jq -er '.default_branch | select(type == "string" and length > 0)')
 var requests = "$api_base/projects/$upstream_id/merge_requests"
-printf 'Submission: %s (%s) from %s to %s/%s\n' $release_name $release_code $source_branch $upstream_project $target_branch
-var iid = $(select_submission)
-if (iid === 'none') {
-  echo 'MR:       none for this submission branch'
+printf 'Submission: %s (%s) to %s/%s\n' $release_name $release_code $upstream_project $target_branch
+var iid = requested_iid
+var matched_branch = ''
+if (requested_iid !== '') {
+  jq -ne --arg iid $iid '$iid | test("^[1-9][0-9]*$")' >/dev/null || fail 'Invalid GITLAB_MR_IID'
+} else {
+  for branch in @search_branches {
+    printf 'Checking branch: %s\n' $branch
+    var candidate = $(submission_on_branch $branch)
+    if (candidate !== 'none') {
+      if (iid !== '') {
+        fail 'Multiple submissions across branches, specify GITLAB_BRANCH or GITLAB_MR_IID'
+      }
+      setvar iid = candidate
+      setvar matched_branch = branch
+    }
+  }
+}
+if (iid === '') {
+  echo 'MR:       none for the selected submission branches'
   echo 'Accepted: no'
   echo 'Public comments: none'
   exit 0
@@ -109,6 +129,7 @@ if (iid === 'none') {
 
 var full = $(gitlab_get "$requests/$iid")
 check_identity
+printf 'Source branch: %s\n' "$(printf '%s\n' $full | jq -r '.source_branch')"
 var state = $(printf '%s\n' $full | jq -r '.state')
 var accepted = 'yes' if state === 'merged' else 'no'
 var merge_status = $(printf '%s\n' $full | jq -r '.detailed_merge_status // .merge_status // "unknown"')
