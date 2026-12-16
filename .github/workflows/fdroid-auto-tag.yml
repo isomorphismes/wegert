@@ -3,34 +3,46 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Exact main-branch source with a committed physical acceptance record
+        description: Exact tested source with a committed physical acceptance record
         required: true
         type: string
       android_run_id:
-        description: Successful main-branch Android run for source_sha
+        description: Successful default-branch Android push run for source_sha
         required: true
         type: string
       fdroid_run_id:
-        description: Successful main-branch F-Droid run containing the exact tested candidate
+        description: Successful default-branch F-Droid push run containing the exact tested candidate
         required: true
         type: string
+      recover_archives:
+        description: Use reviewed copies of the original ZIPs already restored to this repository
+        type: boolean
+        default: false
 permissions:
   actions: read
-  contents: write
+  contents: read
 concurrency:
   group: wegert-release-publication
   cancel-in-progress: false
 jobs:
   tag-release:
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      unsigned_hash: ${{ steps.accepted.outputs.unsigned_hash }}
+      version_code: ${{ steps.accepted.outputs.version_code }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      RECOVER_ARCHIVES: ${{ inputs.recover_archives }}
       SOURCE_SHA: ${{ inputs.source_sha }}
       ANDROID_RUN_ID: ${{ inputs.android_run_id }}
       FDROID_RUN_ID: ${{ inputs.fdroid_run_id }}
     steps:
-      - name: Reject non-main dispatch before reading candidate data
-        run: test "$GITHUB_REF" = refs/heads/main
+      - name: Require dispatch from the default branch
+        run: test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           ref: ${{ github.workflow_sha }}
@@ -39,7 +51,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: isomorphisms/ai-ci
-          ref: 118e2be79b2d527c20887b47a466c73e05491ace
+          ref: bd3f315e5c044380d858dfa5779ec5ebb300e90d
           path: aici-policy
           fetch-depth: 0
           persist-credentials: false
@@ -49,6 +61,7 @@ jobs:
           AICI_POLICY_CHECKOUT: ${{ github.workspace }}/aici-policy
         run: bash _/build/fdroid/collect-release-context.sh "$RUNNER_TEMP/release-evidence"
       - name: Require committed exact-APK acceptance before any tag write
+        id: accepted
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -57,8 +70,41 @@ jobs:
           receipt="_/build/fdroid/acceptance/$SOURCE_SHA.json"
           git cat-file -e "HEAD:$receipt"
           version=$(jq -r '.binding.version_name' "$evidence/context.json")
+          cmp "$evidence/release.properties" _/build/fdroid/release.properties
+          _/build/fdroid/verify-metadata.sh
+          _/build/fdroid/run-fdroiddata-tests.sh --check-image
           bash aici-policy/release-promotion/gate.sh tag-accepted \
             "$GITHUB_REPOSITORY" "v$version" "$SOURCE_SHA" \
             "$evidence/context.json" "$receipt" \
             "$evidence/candidate/zero-infinity-$version-device-candidate.apk" \
             "$evidence/unsigned/wegert-$version-fdroid-unsigned.apk"
+          jq -r '.binding | "unsigned_hash=\(.unsigned_apk_sha256)\nversion_code=\(.version_code)"' "$evidence/context.json" >> "$GITHUB_OUTPUT"
+
+  # A tag created using github.token does not start a second push workflow.
+  verify-public-recipe:
+    needs: tag-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Run checkupdates on the public tag and reproduce the accepted unsigned APK
+        env:
+          RELEASE_MODE: tagged
+          SOURCE_REVISION: ${{ inputs.source_sha }}
+          EXPECTED_UNSIGNED: ${{ needs.tag-release.outputs.unsigned_hash }}
+          VERSION_CODE: ${{ needs.tag-release.outputs.version_code }}
+        working-directory: _/build
+        run: |
+          fdroid/run-fdroiddata-tests.sh
+          printf '%s  %s\n' "$EXPECTED_UNSIGNED" "build/fdroiddata/org.isomorphisms.wegert_${VERSION_CODE}.apk" | sha256sum --check --strict
+      - name: Retain the three verified submission files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wegert-verified-fdroiddata
+          path: _/build/build/fdroiddata/submission/
+          if-no-files-found: error
