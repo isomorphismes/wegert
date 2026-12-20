@@ -9,7 +9,13 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 output_dir="${FDROID_OUTPUT_DIR:-$repo_root/build/fdroiddata}"
-image="${FDROID_BUILDSERVER_IMAGE:-registry.gitlab.com/fdroid/fdroidserver@sha256:9cb68105642ca4e7b295f0ceab10f069f5b3247dc18fa7c36046e9d81aa469a8}"
+# fdroiddata buildserver-trixie, https://gitlab.com/fdroid/fdroiddata/-/jobs/19012876183
+readonly digest=sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2
+image="${FDROID_BUILDSERVER_IMAGE:-registry.gitlab.com/fdroid/fdroidserver@$digest}"
+[[ $image == ?*@"$digest" && $image != -* && $image != *[[:space:]]* ]] || {
+    echo "Buildserver mirror must preserve the approved digest $digest" >&2
+    exit 1
+}
 source_revision="${SOURCE_REVISION:-$(git -C "$repo_root" rev-parse HEAD)}"
 source_repo="${SOURCE_REPO:-https://github.com/isomorphismes/wegert.git}"
 
@@ -18,6 +24,10 @@ command -v docker >/dev/null 2>&1 || {
     exit 1
 }
 [[ "$source_revision" =~ ^[0-9a-f]{40}$ ]]
+if [[ $# == 1 && $1 == --check-image ]]; then
+    exec docker buildx imagetools inspect "$image"
+fi
+[[ $# == 0 ]] || { echo 'Expected no arguments or --check-image' >&2; exit 2; }
 
 # Fail before pulling the large build image when the exact immutable source is
 # not available from the repository that fdroidserver will clone.
@@ -31,7 +41,10 @@ grep -Fq "$source_revision" <<< "$remote_refs" || {
 mkdir -p "$output_dir"
 output_dir="$(cd "$output_dir" && pwd)"
 
-docker run --rm \
+docker pull "$image"
+image_id=$(docker image inspect --format '{{.Id}}' "$image")
+printf 'source=%s\nimage=%s\nimage_id=%s\n' "$source_revision" "$image" "$image_id" | tee "$output_dir/buildserver.properties"
+docker run --pull=never --rm \
     --volume "$repo_root:/workspace/wegert:ro" \
     --volume "$output_dir:/output" \
     --env SOURCE_REPO="$source_repo" \

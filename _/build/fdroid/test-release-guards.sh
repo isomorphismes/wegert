@@ -16,6 +16,10 @@ expect_failure() {
     passed=$((passed + 1))
 }
 # Byte fixtures test the envelope guard only; they are not Android execution.
+expect_failure 'floating buildserver tag' 'approved digest' \
+    env FDROID_BUILDSERVER_IMAGE=registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie "$root/run-fdroiddata-tests.sh" --check-image
+expect_failure 'different buildserver digest' 'approved digest' \
+    env FDROID_BUILDSERVER_IMAGE=mirror.invalid/server@sha256:9cb68105642ca4e7b295f0ceab10f069f5b3247dc18fa7c36046e9d81aa469a8 "$root/run-fdroiddata-tests.sh" --check-image
 printf '%s' 'UEsDBBQAAAAAAAAAIVyXGlfbOgAAADoAAAATAAAAQW5kcm9pZE1hbmlmZXN0LnhtbHVuc2lnbmVkIFpJUC1lbnZlbG9wZSB0ZXN0IGZpeHR1cmUsIG5vdCBhbiBpbnN0YWxsYWJsZSBBUEtQSwECFAMUAAAAAAAAACFclxpX2zoAAAA6AAAAEwAAAAAAAAAAAAAAgAEAAAAAQW5kcm9pZE1hbmlmZXN0LnhtbFBLBQYAAAAAAQABAEEAAABrAAAAAAA=' | base64 -d > "$work/unsigned.apk"
 printf '%s' 'UEsDBBQAAAAAAAAAIVyXGlfbOgAAADoAAAATAAAAQW5kcm9pZE1hbmlmZXN0LnhtbHVuc2lnbmVkIFpJUC1lbnZlbG9wZSB0ZXN0IGZpeHR1cmUsIG5vdCBhbiBpbnN0YWxsYWJsZSBBUEsYAAAAAAAAABgAAAAAAAAAQVBLIFNpZyBCbG9jayA0MlBLAQIUAxQAAAAAAAAAIVyXGlfbOgAAADoAAAATAAAAAAAAAAAAAACAAQAAAABBbmRyb2lkTWFuaWZlc3QueG1sUEsFBgAAAAABAAEAQQAAAIsAAAAAAA==' | base64 -d > "$work/block.apk"
 printf '%s' 'UEsDBBQAAAAAAAAAIVyXGlfbOgAAADoAAAATAAAAQW5kcm9pZE1hbmlmZXN0LnhtbHVuc2lnbmVkIFpJUC1lbnZlbG9wZSB0ZXN0IGZpeHR1cmUsIG5vdCBhbiBpbnN0YWxsYWJsZSBBUEv/AAAAAAAAABgAAAAAAAAAQVBLIFNpZyBCbG9jayA0MlBLAQIUAxQAAAAAAAAAIVyXGlfbOgAAADoAAAATAAAAAAAAAAAAAACAAQAAAABBbmRyb2lkTWFuaWZlc3QueG1sUEsFBgAAAAABAAEAQQAAAIsAAAAAAA==' | base64 -d > "$work/broken-block.apk"
