@@ -10,14 +10,15 @@ cp "$here/collect-release-context.sh" "$work/app/_/build/fdroid/"
 cp "$AICI_POLICY_CHECKOUT/release-promotion/gate.sh" "$work/policy/release-promotion/"
 printf 'versionName=0.2.0\nversionCode=101\nndk=29.0.14206865\n' > "$work/app/_/build/fdroid/release.properties"
 for repo in app policy; do
-    git -C "$work/$repo" init -q -b main
+    git -C "$work/$repo" init -q -b "$repo"
     git -C "$work/$repo" add .
     git -C "$work/$repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Synthetic fixture only'
     git -C "$work/$repo" remote add origin "$work/$repo"
 done
 export AICI_POLICY_CHECKOUT="$work/policy"
 export SOURCE_SHA=$(git -C "$work/app" rev-parse HEAD)
-export GITHUB_WORKFLOW_SHA="$SOURCE_SHA" GITHUB_REPOSITORY=isomorphismes/wegert GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_dispatch
+export GITHUB_WORKFLOW_SHA="$SOURCE_SHA" GITHUB_REPOSITORY=isomorphismes/wegert GITHUB_REF=refs/heads/app GITHUB_EVENT_NAME=workflow_dispatch
+export DEFAULT_BRANCH=app RUN_BRANCH=app RECOVER_ARCHIVES=false
 export ANDROID_RUN_ID=101 FDROID_RUN_ID=102
 export FIXTURE="$work/artifacts" CALLS="$work/calls"
 printf 'synthetic signed bytes\n' > "$FIXTURE/candidate.apk"
@@ -38,9 +39,12 @@ if [[ $1 == api && $2 == */actions/runs/* && $# == 2 ]]; then
         echo fdroid >> "$CALLS"
         if [[ $SCENARIO == rerun && $(wc -l < "$CALLS") -gt 1 ]]; then attempt=2; fi
     fi
-    jq -n --arg source "$SOURCE_SHA" --argjson id "$id" --arg path "$path" --arg s "$SCENARIO" --argjson attempt "$attempt" \
-      '{id:$id,head_sha:$source,repository:{full_name:"isomorphismes/wegert"},head_repository:{full_name:(if $s=="fork-run" then "fork/wegert" else "isomorphismes/wegert" end)},event:"push",head_branch:"main",path:$path,status:"completed",conclusion:(if $s=="failed-run" then "failure" else "success" end),run_attempt:$attempt,created_at:((now-120)|floor|todateiso8601)}'
+    jq -n --arg source "$SOURCE_SHA" --argjson id "$id" --arg path "$path" --arg s "$SCENARIO" --argjson attempt "$attempt" --arg branch "$RUN_BRANCH" \
+      '{id:$id,head_sha:$source,repository:{full_name:"isomorphismes/wegert"},head_repository:{full_name:(if $s=="fork-run" then "fork/wegert" else "isomorphismes/wegert" end)},event:"push",head_branch:(if $s=="wrong-branch" then "main" else $branch end),path:$path,status:"completed",conclusion:(if $s=="failed-run" then "failure" else "success" end),run_attempt:$attempt,created_at:((now-120)|floor|todateiso8601)}'
+elif [[ $1 == api && $2 == -H && $4 == */git/blobs/* ]]; then
+    cat "$FIXTURE/${4##*/}"
 elif [[ $1 == run && $2 == download ]]; then
+    [[ $RECOVER_ARCHIVES == false ]]
     name=''; out=''
     while [[ $# -gt 0 ]]; do
         case $1 in --name) name=$2; shift 2 ;; --dir) out=$2; shift 2 ;; *) shift ;; esac
@@ -66,7 +70,7 @@ FAKE
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH"
 count=0
-for scenario in good wrong-source wrong-version wrong-ndk changed-bytes duplicate-hash failed-run fork-run rerun; do
+for scenario in good wrong-source wrong-version wrong-ndk changed-bytes duplicate-hash failed-run fork-run wrong-branch rerun; do
     export SCENARIO=$scenario
     : > "$CALLS"
     if bash "$work/app/_/build/fdroid/collect-release-context.sh" "$work/$scenario" > "$work/log" 2>&1; then
@@ -86,3 +90,30 @@ if bash "$work/app/_/build/fdroid/collect-release-context.sh" "$work/good" > "$w
 grep -Fq 'Evidence output must be new' "$work/log"
 count=$((count+1))
 printf 'PASS: %s consumer collection cases; synthetic Git/run/artifact fixtures only\n' "$count"
+
+# Archive recovery must preserve the original run identities and both APK hashes.
+collector="$work/app/_/build/fdroid/collect-release-context.sh"
+export RUN_BRANCH=main RECOVER_ARCHIVES=true
+history="_/build/fdroid/history/$SOURCE_SHA.properties"
+mkdir -p "$work/app/${history%/*}"
+{
+    printf 'branch=main\nandroid_run=101\nandroid_attempt=1\nfdroid_run=102\nfdroid_attempt=1\n'
+    for kind in candidate unsigned; do
+        archive="$FIXTURE/$kind.zip"
+        zip -qj "$archive" "$work/good/$kind/"*
+        blob=$(git hash-object "$archive")
+        cp "$archive" "$FIXTURE/$blob"
+        printf '%s_blob=%s\n%s_sha256=%s\n' "$kind" "$blob" "$kind" "$(sha256sum "$archive" | cut -d' ' -f1)"
+    done
+} > "$work/app/$history"
+git -C "$work/app" add -f "$history"
+git -C "$work/app" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Pin original synthetic archives'
+GITHUB_WORKFLOW_SHA=$(git -C "$work/app" rev-parse HEAD)
+bash "$collector" "$work/recovered"
+cmp "$work/good/acceptance-draft.json" "$work/recovered/acceptance-draft.json"
+if ANDROID_RUN_ID=103 bash "$collector" "$work/other-run" > "$work/log" 2>&1; then exit 1; fi
+if GITHUB_REF=refs/heads/main bash "$collector" "$work/old-dispatch" > "$work/log" 2>&1; then exit 1; fi
+printf 'changed' >> "$FIXTURE/$blob"
+if bash "$collector" "$work/damaged" > "$work/log" 2>&1; then exit 1; fi
+grep -Fq 'FAILED' "$work/log"
+printf 'PASS: recovered the same unaccepted candidate and rejected wrong run, dispatch and altered ZIP\n'
