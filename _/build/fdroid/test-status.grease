@@ -1,0 +1,51 @@
+#!/usr/bin/env ysh
+# Run from _/build with the same interpreter as the scheduled status checks.
+shopt --set ysh:upgrade
+
+var scratch = $(mktemp -d)
+trap --add EXIT { rm -rf -- $scratch }
+cp fdroid/status-curl-fixture.grease "$scratch/curl"
+chmod +x "$scratch/curl"
+var runtime_path = get(ENV, 'PATH')
+var result = "$scratch/result"
+printf 'versionName=0.2.0\nversionCode=101\n' > "$scratch/release.properties"
+echo 'SourceCode: https://github.com/isomorphismes/wegert' > "$scratch/recipe"
+
+proc expect(script, scenario, outcome, line) {
+  var iid = '42' if scenario === 'wrong-fork' or scenario === 'pinned' else ''
+  var observed = 'success'
+  if ! env -i PATH="$scratch:$runtime_path" SCENARIO=$scenario GITLAB_MR_IID=$iid \
+      FDROID_VERSION_FILE="$scratch/release.properties" FDROID_METADATA_FILE="$scratch/recipe" \
+      ysh "fdroid/$script-status.grease" > $result 2>&1 {
+    setvar observed = 'error'
+  }
+  if (observed !== outcome) {
+    cat $result >&2
+    echo "Unexpected $observed for $scenario" >&2
+    exit 1
+  }
+  if ! grep -Fq -- $line $result {
+    cat $result >&2
+    echo "Missing '$line' for $scenario" >&2
+    exit 1
+  }
+  echo "PASS $script $scenario"
+}
+
+expect gitlab none success 'MR:       none'
+expect gitlab pinned success 'State:    opened'
+expect gitlab catfood success 'Source branch: submit/org.isomorphisms.wegert'
+expect gitlab both-branches error 'Multiple submissions across branches'
+expect gitlab opened success 'State:    opened'
+expect gitlab closed success 'Accepted: no'
+expect gitlab merged success 'Accepted: yes'
+expect gitlab private error 'Cannot confirm public project'
+expect gitlab malformed error 'Invalid GitLab MR response'
+expect gitlab ambiguous error 'Multiple submissions'
+expect gitlab wrong-fork error 'Wrong submission identity'
+expect gitlab wrong-app error 'Cannot confirm Wegert version'
+expect gitlab wrong-code error 'Cannot confirm Wegert version'
+expect store unlisted success 'Publication:      pending'
+expect store outdated success 'Publication:      expected version pending'
+expect store listed success 'Publication:      expected version listed'
+expect store server-error error 'API returned HTTP 503'

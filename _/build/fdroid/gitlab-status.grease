@@ -2,50 +2,134 @@
 
 shopt --set ysh:upgrade
 
-# Read-only status check for the fdroiddata submission. Everything reported here
-# is public state; the checker should not need access to the submitter's fork.
-var host = ${GITLAB_HOST:-https://gitlab.com}
-var api_base = ${GITLAB_API:-}
+# Public, read-only checks. A known MR can be selected with GITLAB_MR_IID.
+# It must still match the release, both projects and the expected branches.
+var host = get(ENV, 'GITLAB_HOST', 'https://gitlab.com')
+var api_base = get(ENV, 'GITLAB_API', '')
 if (api_base === '') {
   setvar api_base = "$host/api/v4"
 }
-var upstream_project = ${GITLAB_UPSTREAM:-fdroid/fdroiddata}
-var source_branch = ARGV[0] if len(ARGV) > 0 else ${GITLAB_BRANCH:-master}
-var mr_search = ${GITLAB_MR_SEARCH:-zero & infinity}
-var metadata_file = ${FDROID_METADATA_FILE:-fdroid/org.isomorphisms.wegert.yml.template}
+var upstream_project = get(ENV, 'GITLAB_UPSTREAM', 'fdroid/fdroiddata')
+var fork_project = get(ENV, 'GITLAB_FORK', 'black-ballers/share-freely')
+var metadata_file = get(ENV, 'FDROID_METADATA_FILE', 'fdroid/org.isomorphisms.wegert.yml.template')
+var version_file = get(ENV, 'FDROID_VERSION_FILE', 'fdroid/release.properties')
+var release_name = $(sed -n 's/^versionName=\([0-9.][0-9.]*\)$/\1/p' $version_file)
+var release_code = $(sed -n 's/^versionCode=\([0-9][0-9]*\)$/\1/p' $version_file)
+# Cat Food creates submit/<app_id>. Keep the prepared release branch discoverable too.
+var requested_branch = ARGV[0] if len(ARGV) > 0 else get(ENV, 'GITLAB_BRANCH', '')
+var default_branches = ['submit/org.isomorphisms.wegert', "zero-infinity-v$release_name"]
+var search_branches = [requested_branch] if requested_branch !== '' else default_branches
+var requested_iid = get(ENV, 'GITLAB_MR_IID', '')
+
+proc fail(message) {
+  echo "$message" >&2
+  exit 1
+}
 
 proc gitlab_get(url) {
-  curl --fail-with-body --silent --show-error \
-    --header 'Accept: application/json' \
-    $url
+  curl --fail --silent --show-error --header 'Accept: application/json' $url
 }
 
-proc gitlab_graphql(url) {
-  curl --fail-with-body --silent --show-error \
-    --request POST \
-    --header 'Content-Type: application/json' \
-    --data-binary '@-' \
-    $url
+proc check_source_visibility {
+  var source_url = $(sed -n 's/^SourceCode:[[:space:]]*//p' $metadata_file)
+  if (source_url === '') {
+    fail "SourceCode missing from $metadata_file"
+  }
+  var http = $(curl --silent --show-error --location --output /dev/null --write-out '%{http_code}' $source_url)
+  printf 'App source: %s (HTTP %s)\n' $source_url $http
+  if (http !== '200') {
+    fail 'Could not confirm public app source'
+  }
+  echo 'Source public: yes'
 }
 
-var upstream_encoded = $(printf '%s' $upstream_project | jq -sRr '@uri')
-var branch_encoded = $(printf '%s' $source_branch | jq -sRr '@uri')
-var search_encoded = $(printf '%s' $mr_search | jq -sRr '@uri')
+proc public_project(path) {
+  var encoded = $(printf '%s' $path | jq -sRr '@uri')
+  gitlab_get "$api_base/projects/$encoded" | jq -ce --arg path $path '
+    if .path_with_namespace == $path and .visibility == "public" and (.id|type) == "number"
+    then {id,default_branch} else error("Cannot confirm public project " + $path) end'
+}
 
-# Query the target project, not the fork. state=all matters: after acceptance the
-# MR is merged, so an open-only check loses the result we care about.
-var candidates = $(gitlab_get "$api_base/projects/$upstream_encoded/merge_requests?scope=all&state=all&source_branch=$branch_encoded&search=$search_encoded&order_by=updated_at&sort=desc&per_page=100")
-var mr = $(printf '%s\n' $candidates | jq -c 'first')
+proc submission_on_branch(source_branch) {
+  var branch = $(printf '%s' $source_branch | jq -sRr '@uri')
+  var target = $(printf '%s' $target_branch | jq -sRr '@uri')
+  # Never select by a changing title or silently choose the most recent MR.
+  gitlab_get "$requests?scope=all&state=all&source_branch=$branch&target_branch=$target&per_page=100" |
+    jq -er --argjson fork $fork_id --arg branch $source_branch --arg target $target_branch '
+      if type != "array" then error("Invalid GitLab MR response")
+      elif length >= 100 then error("Possibly truncated MR list, set GITLAB_MR_IID")
+      else map(select(.source_project_id == $fork and .source_branch == $branch and .target_branch == $target)) end |
+      if length == 0 then "none"
+      elif length == 1 then .[0].iid | select(type == "number" and . > 0)
+      else error("Multiple submissions match, set GITLAB_MR_IID") end'
+}
 
-if (mr === 'null') {
-  echo "MR:       none matching '$mr_search' from branch '$source_branch'"
+proc check_identity {
+  var source_branch = $(printf '%s\n' $full | jq -er '.source_branch | strings')
+  if (search_branches.indexOf(source_branch) === -1) {
+    fail 'Wrong submission branch'
+  }
+  if (matched_branch !== '' and source_branch !== matched_branch) {
+    fail 'Submission branch changed during lookup'
+  }
+  printf '%s\n' $full | jq -e --arg iid $iid --argjson fork $fork_id --argjson upstream $upstream_id \
+      --arg target $target_branch '
+    (.iid|tostring) == $iid and .source_project_id == $fork and .target_project_id == $upstream and
+    .target_branch == $target and
+    (.state == "opened" or .state == "closed" or .state == "merged" or .state == "locked") and
+    (.web_url | type == "string" and length > 0) or error("Wrong submission identity")' >/dev/null
+
+  # A matching branch alone cannot establish which package/version it submits.
+  gitlab_get "$requests/$iid/diffs?per_page=100" |
+    jq -e --arg version $release_name --arg code $release_code '
+      map(select(.new_path == "metadata/org.isomorphisms.wegert.yml" and .deleted_file == false)) |
+      length == 1 and (.[0].diff | split("\n") |
+        map(select(startswith("+") or startswith(" ")) | .[1:]) |
+        index("CurrentVersion: " + $version) != null and index("CurrentVersionCode: " + $code) != null)
+      or error("Cannot confirm Wegert version in the submission diff")
+    ' >/dev/null
+}
+
+jq -ne --arg version $release_name --arg code $release_code '
+  ($version | test("^[0-9]+[.][0-9]+[.][0-9]+$")) and ($code | test("^[1-9][0-9]*$"))
+' >/dev/null || fail "Invalid release identity in $version_file"
+check_source_visibility
+printf 'Packaging fork: %s/%s\n' $host $fork_project
+var fork = $(public_project $fork_project)
+var fork_id = $(printf '%s\n' $fork | jq -er '.id')
+echo 'Fork public: yes'
+var upstream = $(public_project $upstream_project)
+var upstream_id = $(printf '%s\n' $upstream | jq -er '.id')
+var target_branch = $(printf '%s\n' $upstream | jq -er '.default_branch | select(type == "string" and length > 0)')
+var requests = "$api_base/projects/$upstream_id/merge_requests"
+printf 'Submission: %s (%s) to %s/%s\n' $release_name $release_code $upstream_project $target_branch
+var iid = requested_iid
+var matched_branch = ''
+if (requested_iid !== '') {
+  jq -ne --arg iid $iid '$iid | test("^[1-9][0-9]*$")' >/dev/null || fail 'Invalid GITLAB_MR_IID'
+} else {
+  for branch in @search_branches {
+    printf 'Checking branch: %s\n' $branch
+    var candidate = $(submission_on_branch $branch)
+    if (candidate !== 'none') {
+      if (iid !== '') {
+        fail 'Multiple submissions across branches, specify GITLAB_BRANCH or GITLAB_MR_IID'
+      }
+      setvar iid = candidate
+      setvar matched_branch = branch
+    }
+  }
+}
+if (iid === '') {
+  echo 'MR:       none for the selected submission branches'
   echo 'Accepted: no'
   echo 'Public comments: none'
   exit 0
 }
 
-var iid = $(printf '%s\n' $mr | jq -er '.iid')
-var full = $(gitlab_get "$api_base/projects/$upstream_encoded/merge_requests/$iid")
+var full = $(gitlab_get "$requests/$iid")
+check_identity
+printf 'Source branch: %s\n' "$(printf '%s\n' $full | jq -r '.source_branch')"
 var state = $(printf '%s\n' $full | jq -r '.state')
 var accepted = 'yes' if state === 'merged' else 'no'
 var merge_status = $(printf '%s\n' $full | jq -r '.detailed_merge_status // .merge_status // "unknown"')
@@ -66,30 +150,12 @@ printf 'Merged:   %s\n' $merged_at
 printf 'Closed:   %s\n' $closed_at
 printf 'Reference: %s\n' $reference
 
-# The reviewer asked whether the app's source repository is public. The MR's
-# source_project_id names the submitter's fdroiddata fork, which is a different
-# repository. Probe the SourceCode URL from the metadata instead.
-if ! test -f $metadata_file {
-  echo "F-Droid metadata not found: $metadata_file" >&2
-  exit 1
-}
-var source_url = $(sed -n 's/^SourceCode:[[:space:]]*//p' $metadata_file | head -n 1)
-if (source_url === '') {
-  echo "SourceCode URL not found in $metadata_file" >&2
-  exit 1
-}
-var source_http = $(curl --silent --show-error --location --output /dev/null --write-out '%{http_code}' $source_url)
-printf 'Source repo: %s\n' $source_url
-printf 'Source repo HTTP: %s\n' $source_http
-if (source_http === '200') {
-  echo 'Source public: yes'
-} else {
-  if (source_http === '404') {
-    echo 'Source public: no'
-  } else {
-    printf 'Unexpected source repository HTTP status: %s\n' $source_http >&2
-    exit 1
-  }
+proc gitlab_graphql(url) {
+  curl --fail-with-body --silent --show-error \
+    --request POST \
+    --header 'Content-Type: application/json' \
+    --data-binary '@-' \
+    $url
 }
 
 # GitLab's anonymous REST Notes endpoint returns 401. Its public GraphQL notes
@@ -104,6 +170,7 @@ if (graphql_errors !== '0') {
   exit 1
 }
 
+printf '%s\n' $notes | jq -e '.data.project.mergeRequest.notes.nodes | type == "array" or error("Could not retrieve public MR comments")' >/dev/null
 var comments = $(printf '%s\n' $notes | jq -c '[.data.project.mergeRequest.notes.nodes[]? | select(.system == false)]')
 var comment_count = $(printf '%s\n' $comments | jq 'length')
 printf 'Public comments: %s\n' $comment_count
