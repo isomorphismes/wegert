@@ -1,0 +1,5 @@
+artifact_id	archive	sha256	github_expiry_utc	original
+12236607574	wegert-fdroid-production-log-12236607574.zip	bf5824718b4082daf6d0e6c87357081ab4329d036bf2b96c2827bbc069547bc3	2027-01-18T01:42:41Z	https://github.com/isomorphismes/wegert/actions/runs/39354940984/artifacts/12236607574
+12236462767	wegert-fdroiddata-apk-12236462767.zip	2782e7eccc914e847c510b5a10be3380d6f8a27cbcdbc55e7ce4bafd057a3ba8	2027-01-18T01:42:41Z	https://github.com/isomorphismes/wegert/actions/runs/39354940984/artifacts/12236462767
+12233993914	wegert-fdroid-unsigned-12233993914.zip	e6b90ac85f5355c3197aff7aaffddc2a2200de8a876c788eb4bf62b4c9b8bfa3	2027-01-18T01:42:41Z	https://github.com/isomorphismes/wegert/actions/runs/39354940984/artifacts/12233993914
+12233914956	wegert-fdroid-device-candidate-12233914956.zip	a98c53a65c528da888e2aae99a79e6ea337d18f28f4a18f1db912588f9a5ef6e	2027-01-18T01:42:41Z	https://github.com/isomorphismes/wegert/actions/runs/39354940984/artifacts/12233914956
