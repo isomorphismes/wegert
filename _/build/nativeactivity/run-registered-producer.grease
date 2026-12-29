@@ -1,8 +1,9 @@
 #!/usr/bin/env grease
 # Requirements: actual source-built ICK object; explicit pinned FP/Cat Food/
 # AICI/NDK checkouts; qualified native ICK for AICI; fresh output and receipts.
-# The maintained FP operation must prove policy-main ancestry and reject bad
-# artifacts. This host candidate never supplies a physical-device receipt.
+# The same registered Android stage checks all three project-branch
+# ancestries. Its local pipeline runner records exploratory execution only.
+# This produces host candidates, never deployment or device receipts.
 if (int($#) !== 7) {
   echo 'usage: run-registered-producer.grease FP CATFOOD AICI NDK OBJECT OUTPUT RECEIPTS' >&2
   exit 2
@@ -28,7 +29,7 @@ test -x "$ick"
 test -d "$android_home/ndk/$ndk_version"
 test -f "$object"
 test ! -e "$output"
-test -f "$fp/scripts/run-pipeline"
+test -f "$fp/scripts/run-pipeline-legacy.py"
 var source_sha = "$(git -C "$root" rev-parse HEAD)"
 var object_sha = "$(sha256sum "$object" | cut -d ' ' -f 1)"
 env FP_ANDROID_REPOSITORY=isomorphismes/wegert \
@@ -37,4 +38,4 @@ env FP_ANDROID_REPOSITORY=isomorphismes/wegert \
   FP_ANDROID_NDK_CHECKOUT="$ndk" FP_ANDROID_ICK_OBJECT="$object" \
   FP_ANDROID_ICK_OBJECT_SHA256="$object_sha" FP_ANDROID_OUTPUT_DIR="$output" \
   ANDROID_NDK_HOME="$android_home/ndk/$ndk_version" \
-  python3 "$fp/scripts/run-pipeline" android-native-apk --runs-root "$receipts"
+  python3 "$fp/scripts/run-pipeline-legacy.py" android-native-apk --runs-root "$receipts"
