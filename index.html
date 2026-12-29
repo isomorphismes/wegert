@@ -3,69 +3,68 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Wegert — interactive phase portraits of complex rational functions.">
+  <meta name="description" content="Explore rational functions by moving their zeros and poles in a live phase portrait.">
   <title>Wegert — interactive phase portraits</title>
+  <link rel="icon" href="rendered_images/wegert-icon-512.png">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <header class="site_header">
-    <a class="brand" href="#top" aria-label="Wegert home">
-      <img src="rendered_images/wegert-icon-512.png" alt="" width="34" height="34">
-      <span>Wegert</span>
-    </a>
-    <nav aria-label="Primary navigation">
-      <a href="#controls">Controls</a>
-      <a href="#colour">Colour</a>
-      <a href="#android">Android</a>
-      <a href="https://github.com/isomorphismes/wegert">Source</a>
-    </nav>
-  </header>
+<body id="top">
+  <main>
+    <section id="explorer" aria-label="Interactive phase portrait">
+      <header>
+        <h1><img src="rendered_images/wegert-icon-512.png" alt="" width="34" height="34">Wegert</h1>
+        <span class="subtitle">Phase portraits</span>
+        <nav aria-label="Project">
+          <a href="#controls">Guide</a>
+          <a href="#android">Android</a>
+          <a href="https://github.com/isomorphismes/wegert">Source <span aria-hidden="true">↗︎</span></a>
+        </nav>
+      </header>
 
-  <main id="top">
-    <section class="intro section">
-      <div class="intro_copy">
-        <p class="section_label">Phase portraits of rational functions</p>
-        <h1>Move the zeros.<br>Move the poles.</h1>
-        <p class="intro_text">
-          Add factors on the complex plane and drag them. Pan or pinch to zoom.
-          The portrait and formula update from the same state.
-        </p>
-        <div class="actions">
-          <a class="button primary" href="https://github.com/isomorphismes/wegert/releases/download/v0.1.50/wegert-0.1.50.apk">
-            Download Android test APK
-          </a>
-          <a class="button secondary" href="https://github.com/isomorphismes/wegert">Source</a>
+      <div id="field">
+        <canvas id="portrait" tabindex="0" aria-label="Complex plane" aria-describedby="instructions"></canvas>
+        <canvas id="grid" aria-hidden="true" hidden></canvas>
+        <div id="formula" role="math" aria-label="Current function">
+          <i>f(z)</i><span>=</span><div id="fraction"><div id="numerator">(z − 1)(z − 2)(z − 5)</div><div id="denominator" hidden></div></div>
         </div>
-        <p class="release_note">v0.1.50 prerelease · public test signing key</p>
+        <div id="message" role="status" hidden></div>
+        <div id="zoom" role="group" aria-label="View">
+          <button id="axes" aria-label="Show grid" title="Grid (G)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v18M16 3v18M3 8h18M3 16h18"/></svg>
+          </button>
+          <button id="plus" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <button id="minus" aria-label="Zoom out" title="Zoom out (−)">−</button>
+        </div>
+        <div id="toolbar" role="group" aria-label="Edit function">
+          <button id="zero" aria-pressed="true" title="Place a zero (Z)"><span aria-hidden="true">○</span>Zero</button>
+          <button id="pole" aria-pressed="false" title="Place a pole (P)"><span aria-hidden="true">×</span>Pole</button>
+          <div class="divider"></div>
+          <button id="undo" disabled aria-label="Undo" title="Undo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h11a6 6 0 0 1 0 12h-3"/></svg>
+          </button>
+          <button id="clear">Clear</button>
+          <button id="reset" title="Restore the original function and view (R)">Reset</button>
+        </div>
       </div>
-
-      <figure class="intro_visual">
-        <div class="image_frame">
-          <img src="rendered_images/wegert_g.png" alt="Phase portrait of g(z) = (z − 1)(z − 2)(z − 5)">
-        </div>
-        <figcaption><code>g(z) = (z − 1)(z − 2)(z − 5)</code></figcaption>
-      </figure>
-    </section>
-
-    <section class="capabilities" aria-label="Wegert summary">
-      <span>○ zeros</span>
-      <span>× poles</span>
-      <span>arg f(z) → hue</span>
-      <span>log |f(z)| → lightness</span>
+      <div id="readout">
+        <span id="position"></span>
+        <span id="instructions">Tap to add · Drag a marker to move it · Drag empty space to pan · Pinch or scroll to zoom</span>
+        <span id="backend" role="status">Starting…</span>
+      </div>
     </section>
 
     <section class="section centered" id="controls">
       <p class="section_label">Controls</p>
-      <h2>The picture follows the factors.</h2>
+      <h2>Move the zeros. Move the poles.</h2>
       <p class="section_intro">
-        Zeros and poles are the editable state. The formula and portrait read that same state.
+        Choose ○ or × and tap to add a factor. Try adding a pole on top of a zero, then undo. <a class="text_link" href="#top">Back to the portrait ↑</a>
       </p>
 
       <div class="feature_grid">
         <article class="card">
           <div class="card_symbol" aria-hidden="true">○ ×</div>
           <h3>Add</h3>
-          <p>Choose zero or pole, then tap the portrait. Opposite factors cancel at the same point.</p>
+          <p>Tap a marker with the same kind selected to repeat it. An opposite factor cancels one copy.</p>
         </article>
         <article class="card">
           <div class="card_symbol" aria-hidden="true">↔</div>
@@ -75,12 +74,12 @@
         <article class="card">
           <div class="card_symbol" aria-hidden="true">⌕</div>
           <h3>Zoom</h3>
-          <p>Pinch to change scale without changing the underlying factor coordinates.</p>
+          <p>Pinch or scroll to zoom around a point. Press G for the coordinate grid or R to reset.</p>
         </article>
         <article class="card">
           <div class="card_symbol" aria-hidden="true">f</div>
           <h3>Read</h3>
-          <p>The displayed rational formula uses the same zeros and poles as the renderer.</p>
+          <p>The numerator lists zeros and the denominator lists poles. The display rounds coordinates.</p>
         </article>
       </div>
     </section>
@@ -90,12 +89,12 @@
         <p class="section_label">Colour</p>
         <h2>Hue is phase. Lightness is log modulus.</h2>
         <p>
-          The reusable colour core takes the value of a complex function. Function construction stays upstream.
+          Around a simple zero the hues go once around the colour wheel. At a simple pole they run in reverse. Each tenfold change in magnitude repeats the lightness band.
           The mapping follows the phase-portrait approach developed by Elias Wegert.
         </p>
         <a class="text_link" href="https://doi.org/10.1007/978-3-0348-0180-5">Elias Wegert, Visual Complex Functions →</a>
         <br>
-        <a class="text_link" href="https://github.com/isomorphismes/wegert/blob/main/code/wegert_color.glsl">Read the GLSL colour core →</a>
+        <a class="text_link" href="https://github.com/isomorphismes/wegert/blob/wegert/code/wegert_color.glsl">Read the GLSL colour core →</a>
       </div>
       <div class="formula_panel" aria-label="Colour mapping summary">
         <div><span>Hue</span><strong>arg f(z)</strong></div>
@@ -111,6 +110,7 @@
       <div>
         <p class="section_label">Android</p>
         <h2>Install the test build.</h2>
+        <p>v0.1.50 prerelease · public test signing key</p>
         <p>
           Native C and GLES. The prerelease APK includes ARM64 and ARMv7 device builds.
         </p>
@@ -123,12 +123,10 @@
 
     <section class="section source_section">
       <p class="section_label">Source</p>
-      <h2>C, GLSL, and the build.</h2>
+      <h2>Browser and Android sources</h2>
       <p>
         Readable source lives in <code>code/</code>. Android packaging, tests, CI, and release machinery live under <code>_/build/</code>.
       </p>
-      <pre><code>cd _/build
-gradle :app:assembleDebug</code></pre>
       <a class="text_link" href="https://github.com/isomorphismes/wegert">github.com/isomorphismes/wegert →</a>
     </section>
   </main>
@@ -140,5 +138,7 @@ gradle :app:assembleDebug</code></pre>
     </a>
     <p>Interactive phase portraits of complex rational functions.</p>
   </footer>
+  <script src="code/portrait.js"></script>
+  <script src="code/explorer.js"></script>
 </body>
 </html>

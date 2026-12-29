@@ -1,51 +1,71 @@
-name: Publish homepage
+name: Wegert browser
 
 on:
   push:
-    branches: [main]
-    paths:
-      - index.html
-      - style.css
-      - rendered_images/wegert-icon-512.png
-      - rendered_images/wegert_g.png
-      - .github/workflows/pages.yml
+    branches: [wegert]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: sources/wegert
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: d505f300ce9cdbb493d26e7b45c241d7a14fb079
+          path: catfood
+          persist-credentials: false
+      - name: Stage only the declared files for this commit
+        env:
+          CATFOOD_ROOT: ${{ github.workspace }}/sources
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: sh
+        run: catfood/catfood render wegert "$SOURCE_SHA" "$GITHUB_WORKSPACE/site" > files.tsv
+      - name: Make a self-contained copy
+        run: node sources/wegert/_/browser/standalone.cjs site Wegert.html
+      - name: Prepare Chromium for the tests
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.62.1
+          node node_modules/playwright-core/cli.js install chromium --only-shell
+      - name: Check both renderers, the nested site and the offline copy
+        run: node sources/wegert/_/browser/test.cjs site Wegert.html
+      - name: Save the offline page and site digests
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Wegert-browser
+          path: |
+            Wegert.html
+            files.tsv
+          if-no-files-found: error
+      - name: Upload portable site
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: site
+
   deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/wegert' && github.event.repository.has_pages
+    needs: browser
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Stage homepage
-        run: |
-          rm -rf .pages-site
-          mkdir -p .pages-site/rendered_images
-          cp index.html style.css .pages-site/
-          cp rendered_images/wegert-icon-512.png .pages-site/rendered_images/
-          cp rendered_images/wegert_g.png .pages-site/rendered_images/
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload homepage
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: .pages-site
-
-      - name: Deploy homepage
+      - name: Deploy the tested directory
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
