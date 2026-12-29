@@ -4,6 +4,8 @@ Interactive phase portraits of complex rational functions.
 
 Add zeros ○ and poles × on the complex plane. Drag them, pan, and pinch to zoom. The portrait and the displayed formula update from the same factor state.
 
+**Browser:** [Run the interactive portrait](docs/browser.md) with WebGPU or WebGL 2. The standalone HTML works offline.
+
 [![Wegert Android: add and drag zeros and poles](rendered_images/add-and-drag-two-zeros-and-two-poles-preview.gif)](rendered_images/add-and-drag-two-zeros-and-two-poles.mp4)
 
 **Android test build:** [v0.1.50 APK](https://github.com/isomorphismes/wegert/releases/download/v0.1.50/wegert-0.1.50.apk) · [all releases](https://github.com/isomorphismes/wegert/releases)
