@@ -1,0 +1,5 @@
+kind	release-tar
+url	https://github.com/isomorphisms/grease/releases/download/tablet-aarch64-9b3dc8904891/grease-aarch64-termux.tar.gz
+archive_sha256	3ddb962ef313e528e525fa03518f494577e921c2201ecb49f7a11f2fbf4e82b2
+member	./bin/grease
+payload_sha256	37088097c36a2f82cf45aaea9392e4a4cf16155fecb9da87d08a9c7fb4d92e4a
