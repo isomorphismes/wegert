@@ -1,3 +1,4 @@
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +32,14 @@ static void repeated_roots(void) {
             double expected = 0.0;
             if (slot % 4 == 0 && term <= pairs)
                 expected = ((pairs-term) & 1) ? -row[term] : row[term];
-            if (!isfinite(coefficients[slot]) || coefficients[slot] != expected) {
+            /* ICK can multiply in polar form. The residual at angle pi
+             * accumulates with each pair, including in the odd term that
+             * cancels. Scale by the local binomial and require exact
+             * zeros for every unused power above the degree. */
+            double tolerance = slot <= 4*pairs + 1
+                ? 8.0 * DBL_EPSILON * pairs * row[term] : 0.0;
+            if (!isfinite(coefficients[slot]) ||
+                fabs(coefficients[slot] - expected) > tolerance) {
                 fprintf(stderr, "degree %d slot %d got %.17g expected %.17g\n",
                         2*pairs, slot, coefficients[slot], expected);
                 exit(1);
