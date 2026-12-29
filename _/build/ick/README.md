@@ -52,5 +52,7 @@ original link output. The registered paired producer remains independent.
 The host tests run the same finite-value and repeated-root checks against
 both implementations. They examine all 130 Cartesian slots for each of
 33 polynomials, including degree zero and the degree-64 capacity boundary.
-The AArch64 QEMU test also consumes this fixture. These arithmetic checks
-leave ARMv7 execution and rendered comparisons open.
+Both the AArch64 and ARMv7 Linux QEMU jobs consume this fixture. The ARMv7
+job restores the Android workflow's checked ICK stage and compiles each
+implementation to A32 softfp assembly. GNU links the Linux test harness.
+This exercises arithmetic separately from APK execution and rendering.

@@ -18,6 +18,30 @@ env:
 jobs:
   ick-compilers:
     uses: ./.github/workflows/ick-compilers.yml
+  armv7-math:
+    needs: ick-compilers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: isomorphisms/ai-ci
+          ref: f6d825d15cd3c0c34ae1b43240a463ff5d343090
+          path: _/ai-ci-ick
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: wegert-ick-armeabi-v7a
+          path: _/build/ick-packages
+      - run: make -f _/build/icky/Restore.mk ABIS=armeabi-v7a restore verify-armeabi-v7a
+      - run: sudo apt-get update
+      - run: sudo apt-get install -y gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user
+      - name: Compare both ICK implementations with the same ARMv7 Linux numerical oracle
+        run: make -C _/build -f icky/Armv7.mk test
   source-built-ick-apk:
     needs: ick-compilers
     runs-on: ubuntu-24.04
