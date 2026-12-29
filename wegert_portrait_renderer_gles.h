@@ -1,1 +1,0 @@
-code/wegert_portrait_renderer_gles.h

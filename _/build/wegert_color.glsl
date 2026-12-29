@@ -1,1 +1,0 @@
-../../wegert_color.glsl
