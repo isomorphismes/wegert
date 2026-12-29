@@ -8,10 +8,11 @@ readonly appid=org.isomorphisms.wegert
 readonly repo_root=/workspace/wegert
 readonly fdroiddata_revision=4498e27635a1c3b737510342c1f2355c25ce0211
 readonly fdroidserver_revision=6af4c4216e43d0fcb29e33919cd0fe8fef7e7400
-readonly source_repo="${SOURCE_REPO:-https://github.com/isomorphisms/wegert.git}"
+readonly source_repo="${SOURCE_REPO:-https://github.com/isomorphismes/wegert.git}"
 readonly source_revision="${SOURCE_REVISION:?SOURCE_REVISION is required}"
 
 source "$repo_root/fdroid/release-values.sh"
+release_tag_revision=$(resolve_release_tag "$source_repo" "$source_revision" "${RELEASE_MODE:-candidate}")
 readonly build_id="$appid:$WEGERT_VERSION_CODE"
 readonly work_root="$(mktemp -d /tmp/wegert-fdroiddata.XXXXXX)"
 readonly data="$work_root/fdroiddata"
@@ -40,9 +41,11 @@ git -C "$server" checkout --detach "$fdroidserver_revision"
 cp "$repo_root/fdroid/$appid.yml.template" "$data/metadata/$appid.yml"
 cp "$repo_root/fdroid/srclibs/ICK.yml" "$data/srclibs/ICK.yml"
 cp "$repo_root/fdroid/srclibs/AICI.yml" "$data/srclibs/AICI.yml"
-sed -i "s|^Repo: .*|Repo: $source_repo|" "$data/metadata/$appid.yml"
-release_tag_revision="$(git ls-remote "$source_repo" "refs/tags/v$WEGERT_VERSION_NAME" | awk 'NR == 1 { print $1 }')"
-if [[ "$release_tag_revision" != "$source_revision" ]]; then
+if [[ -n $release_tag_revision ]]; then
+    grep -Fxq "Repo: $source_repo" "$data/metadata/$appid.yml"
+    grep -Fxq "    commit: v$WEGERT_VERSION_NAME" "$data/metadata/$appid.yml"
+else
+    sed -i "s|^Repo: .*|Repo: $source_repo|" "$data/metadata/$appid.yml"
     version_pattern="${WEGERT_VERSION_NAME//./\\.}"
     sed -i \
         "/^  - versionName: $version_pattern$/,/^    commit: / s|^    commit: .*|    commit: $source_revision|" \
@@ -81,6 +84,7 @@ if [[ "$release_tag_revision" = "$source_revision" ]]; then
     cp "metadata/$appid.yml" "$work_root/before-checkupdates.yml"
     fdroid checkupdates --auto -v "$appid"
     cmp "$work_root/before-checkupdates.yml" "metadata/$appid.yml"
+    printf 'checkupdates passed for v%s at %s\n' "$WEGERT_VERSION_NAME" "$release_tag_revision"
 else
     echo "checkupdates deferred until public tag v$WEGERT_VERSION_NAME exists"
 fi
@@ -163,6 +167,15 @@ if grep -Eq 'android:debuggable="true"|android:testOnly="true"|android:usesClear
 fi
 cd "$data"
 tools/audit-gradle.py "$appid"
+
+if [[ ${RELEASE_MODE:-candidate} == tagged ]]; then
+    # Only the exact files checked above can enter the submission bundle.
+    cmp "$original_metadata" "metadata/$appid.yml"
+    cmp "$repo_root/fdroid/srclibs/ICK.yml" srclibs/ICK.yml
+    cmp "$repo_root/fdroid/srclibs/AICI.yml" srclibs/AICI.yml
+    mkdir -p /output/submission
+    cp --parents "metadata/$appid.yml" srclibs/ICK.yml srclibs/AICI.yml /output/submission/
+fi
 
 mkdir -p /output
 cp "$apk" "/output/${appid}_${WEGERT_VERSION_CODE}.apk"

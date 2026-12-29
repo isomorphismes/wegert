@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: Successful Android workflow run on main
+        description: Successful Android workflow run on the default branch
         required: true
         type: string
 
@@ -14,6 +14,8 @@ permissions:
 
 jobs:
   refresh:
+    env:
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -33,9 +35,9 @@ jobs:
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
 
           run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
-          jq -e '
+          jq -e --arg branch "$DEFAULT_BRANCH" '
             .conclusion == "success" and
-            .head_branch == "main" and
+            .head_branch == $branch and
             .event == "push" and
             .name == "Android native build and device emulation" and
             .path == ".github/workflows/android.yml"
@@ -115,8 +117,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" = main ]]; then
-            echo "Refusing to commit a screenshot refresh directly to main" >&2
+          if [[ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ]]; then
+            echo "Refusing to commit a screenshot refresh directly to the default branch" >&2
             exit 1
           fi
 

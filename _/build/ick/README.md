@@ -43,3 +43,14 @@ reproducibility. Those acceptance stages remain separate.
 
 The checked `evidence/` files remain historical qualification of the earlier
 ICK515 archive. They are not relabeled as evidence for the current source.
+
+The separate ARMv7 procedure now records the nine ICK inputs, their assembly
+and their objects in `ick-source-and-object.sha256`. It checks the launcher
+label and compares the library extracted from the signed APK with the
+original link output. The registered paired producer remains independent.
+
+The host tests run the same finite-value and repeated-root checks against
+both implementations. They examine all 130 Cartesian slots for each of
+33 polynomials, including degree zero and the degree-64 capacity boundary.
+The AArch64 QEMU test also consumes this fixture. These arithmetic checks
+leave ARMv7 execution and rendered comparisons open.
