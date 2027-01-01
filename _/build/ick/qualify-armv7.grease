@@ -42,7 +42,7 @@ var reference = "$llvm/armv7a-linux-androideabi26-clang"
 var glue_dir = "$ndk/sources/android/native_app_glue"
 # Compile the immutable original source as the stock-C control. Never rewrite
 # current glyph source to make the reference frontend accept it.
-git -C "$repo" fetch origin "$reference_revision"
+git -C "$repo" fetch --depth=1 origin "$reference_revision"
 git -C "$repo" archive "$reference_revision" code | tar -x -C "$output/reference-source"
 var reference_code = "$output/reference-source/code"
 var flags = ['-I' ++ reference_code, '-I' ++ glue_dir, '-DBIONIC_IOCTL_NO_SIGNEDNESS_OVERLOAD', '-Wall', '-Wextra']
@@ -76,6 +76,17 @@ var link_flags = ['-shared', '-Wl,-z,defs', '-Wl,-z,text', '-Wl,--fatal-warnings
 diff -u "$output/reference.exports" "$output/ick.exports"
 rg -qx 'ANativeActivity_onCreate' "$output/ick.exports"
 rg -qx 'wegert_expand_roots_cartesian' "$output/ick.exports"
+for symbol in ANativeActivity_onCreate wegert_expand_roots_cartesian {
+  grep -Fvx "$symbol" "$output/ick.exports" > "$output/without-$symbol.exports"
+  if diff -u "$output/reference.exports" "$output/without-$symbol.exports" {
+    echo "accepted missing $symbol" >&2
+    exit 1
+  } else {
+    var result = $?
+    test "$result" = 1
+    printf 'missing_%s_rejected\t%s\n' "$symbol" "$result" >> "$output/receipt.tsv"
+  }
+}
 cp "$output/libwegert.so" "$output/package/lib/armeabi-v7a/libwegert.so"
 var marker = '/*__WEGERT_COLOR_CORE__*/'
 test "$(rg -c -F "$marker" "$repo/code/wegert.frag.in")" = 1
