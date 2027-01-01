@@ -54,9 +54,9 @@ for name in (names) {
   if (name === 'android_native_app_glue') {
     setvar source = "$glue_dir/android_native_app_glue.c"
   } else {
-    # Mirror the pinned OwnedC.cmake SHA256 of the absolute input path.
+    # The pinned OwnedC.cmake lines 125-126 keep 12 hex digits of the path hash.
     var input = "$repo/_/build/$name.c"
-    var key = $(printf '%s' "$input" | sha256sum | awk '{print $1}')
+    var key = $(printf '%s' "$input" | sha256sum | cut -c 1-12)
     var object = "$output/cmake/ick/wegert/$name.c-$key.o"
     cmp "$input" "$repo/code/$name.c"
     test -s "$object"
