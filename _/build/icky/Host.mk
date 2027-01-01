@@ -15,6 +15,8 @@ test:
 	"$(OUT)/factor-drag"
 	"$(ICK)" $(ICK_FLAGS) $(COMMON) -O2 $(ROOT)/complex_math_fallback.c $(ROOT)/tests/complex_math_test.c -lm -o "$(OUT)/complex-math"
 	"$(OUT)/complex-math"
+	"$(ICK)" $(ICK_FLAGS) $(COMMON) -O2 $(ROOT)/complex_math_ick.c $(ROOT)/tests/complex_math_test.c -lm -o "$(OUT)/complex-math-ick"
+	"$(OUT)/complex-math-ick"
 	"$(ICK)" $(ICK_FLAGS) $(COMMON) $(ROOT)/wegert_function.c $(ROOT)/wegert_view.c $(ROOT)/wegert_scene.c $(ROOT)/tests/test_wegert_scene.c -lm -o "$(OUT)/scene"
 	"$(OUT)/scene"
 	"$(ICK)" $(ICK_FLAGS) $(COMMON) $(ROOT)/wegert_function.c $(ROOT)/tests/test_wegert_function.c -o "$(OUT)/function"

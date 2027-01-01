@@ -1,35 +1,35 @@
-name: Recorded Grease host compatibility runtime
+name: Pinned Grease host compatibility runtime
 description: Verify the existing native host payload and its declared portable launcher.
 runs:
   using: composite
   steps:
     # GitHub fixes a shell for run steps. These are fixed bootstrap invocations;
     # authored producer logic below runs through Grease, with no fallback.
-    - shell: bash
-      run: mkdir -p _/build/grease-host/bin
-    - shell: bash
-      working-directory: _/build/grease-host
+    - name: Verify the portable launcher before any host rebuild
+      id: portable
+      uses: isomorphisms/ai-ci/dependency-preflight@89a78eb20878ec1cdafa37335673c735bbb9b296
+      with:
+        contract: _/build/nativeactivity/grease-launcher.tsv
+    - shell: sh
       env:
-        GH_TOKEN: ${{ github.token }}
-      run: gh api repos/dilapidated-shed/grease/actions/artifacts/12192502970/zip > grease-host.zip
-    - shell: bash
-      working-directory: _/build/grease-host
-      run: curl --fail --location --output grease-portable.tar.gz https://github.com/isomorphisms/grease/releases/download/tablet-aarch64-9b3dc8904891/grease-aarch64-termux.tar.gz
-    - shell: bash
+        PORTABLE_ARCHIVE: ${{ steps.portable.outputs.archive }}
+        PORTABLE_LAUNCHER: ${{ steps.portable.outputs.payload }}
+      run: |
+        install -Dm644 "$PORTABLE_ARCHIVE" _/build/grease-host/grease-portable.tar.gz
+        install -Dm755 "$PORTABLE_LAUNCHER" _/build/grease-host/bin/grease
+    - shell: sh
       working-directory: _/build/grease-host
       run: sha256sum --check "${{ github.workspace }}/_/build/nativeactivity/grease-host.sha256"
+    # Artifact 12192502970 returned HTTP 404. This producer checks the original
+    # Grease manifest and Oils gitlink. The runtime digest below is unchanged.
+    - name: Rebuild or restore the exact Grease executable
+      uses: isomorphisms/fastchat/.github/actions/pinned-grease@e9d2e12824ae925f5027ef79c5b0e13c25e6dcce
     - shell: bash
       working-directory: _/build/grease-host
-      run: unzip -q grease-host.zip _bin/cxx-asan/ysh
-    - shell: bash
-      working-directory: _/build/grease-host
-      run: tar -xzf grease-portable.tar.gz ./bin/grease
+      run: install -Dm755 "${{ github.workspace }}/grease/_bin/cxx-asan/ysh" _bin/cxx-asan/ysh
     - shell: bash
       working-directory: _/build/grease-host
       run: ln -s ../_bin/cxx-asan/ysh bin/ysh
-    - shell: bash
-      working-directory: _/build/grease-host
-      run: chmod +x bin/grease _bin/cxx-asan/ysh
     - shell: bash
       working-directory: _/build/grease-host
       run: sha256sum --check "${{ github.workspace }}/_/build/nativeactivity/grease-runtime.sha256"
