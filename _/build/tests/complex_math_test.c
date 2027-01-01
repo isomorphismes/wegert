@@ -56,6 +56,31 @@ static void cubic_permutations(void) {
     }
 }
 
+/* Move the only non-real root through every input slot, including the
+ * last slot at capacity. Extra zeros multiply the cubic by z^(degree-3).
+ * No polynomial expansion routine participates in this reference. */
+static void shifted_cubics(void) {
+    for (int degree = 3; degree <= max_degree; ++degree) {
+        double expected[slots] = {0};
+        int offset = 2 * (degree - 3);
+        expected[offset + 1] = -2;
+        expected[offset + 2] = 2;
+        expected[offset + 3] = 3;
+        expected[offset + 4] = -3;
+        expected[offset + 5] = -1;
+        expected[offset + 6] = 1;
+        for (int position = 0; position < degree; ++position) {
+            float roots[2 * max_degree] = {0};
+            roots[2 * position + 1] = 1;
+            roots[2 * ((position + 1) % degree)] = 1;
+            roots[2 * ((position + 2) % degree)] = 2;
+            char name[48];
+            snprintf(name, sizeof name, "shifted cubic i at index %d", position);
+            check_expansion(name, roots, degree, expected);
+        }
+    }
+}
+
 /* Each (+i, -i) pair contributes z² + 1. Append one or two roots 1+i.
  * The coefficients of (z² + 1)^m are binomials, small enough to be exact
  * in binary64. Distribute the final linear or quadratic factor explicitly. */
@@ -120,6 +145,7 @@ static void repeated_roots(void) {
 int main(void) {
     repeated_roots();
     cubic_permutations();
+    shifted_cubics();
     complex_degrees();
 
     const float real_roots[] = {1.0f, 0.0f, 2.0f, 0.0f, 5.0f, 0.0f};
@@ -131,12 +157,13 @@ int main(void) {
     check_expansion("complex quadratic", complex_roots, 2, complex_expected);
 
     /* 33 real pair counts, six cubic orders, every nonzero degree, two examples. */
-    const int expected_slots = (33 + 6 + 64 + 2) * slots;
+    const int shifted_cases = max_degree * (max_degree + 1) / 2 - 3;
+    const int expected_slots = (33 + 6 + 64 + 2 + shifted_cases) * slots;
     if (checked_slots != expected_slots) {
         fprintf(stderr, "checked %d slots, expected %d\n", checked_slots, expected_slots);
         return 1;
     }
-    printf("PASS real pairs, six cubic permutations and complex degrees 1-64, "
+    printf("PASS real pairs, six cubic permutations, every imaginary position and complex degrees 1-64, "
            "%d real and imaginary slots including padding\n", checked_slots);
     return 0;
 }
